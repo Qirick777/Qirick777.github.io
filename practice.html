@@ -173,9 +173,15 @@ const DEF={
  buzz:{name:'버저',obj:'버저를',cat:'출력',d:'1이 오면 소리가 나요',body:one,pins:()=>[{x:-1,y:0,s:'R',o:0}]},
  not:{name:'NOT',obj:'NOT을',cat:'논리 게이트',d:'값을 뒤집어요',body:()=>[[0,0],[1,0]],pins:()=>[{x:-1,y:0,s:'R',o:0},{x:2,y:0,s:'L',o:1}]},
  and:{name:'AND',obj:'AND를',cat:'논리 게이트',d:'모두 1이어야 1',body:p=>{const g=gatePins(p.n||2),b=[];for(let y=0;y<g.h;y++)b.push([0,y],[1,y]);return b},pins:p=>gatePins(p.n||2).pins},
+ xor:{name:'XOR',obj:'XOR를',cat:'논리 게이트',d:'둘이 다르면 1',body:p=>DEF.and.body(p),pins:p=>gatePins(p.n||2).pins},
+ num:{name:'숫자 입력',obj:'숫자 입력을',cat:'입력',d:'누를 때마다 1씩 커져요',body:p=>{const b=[];for(let y=0;y<(p.n||2);y++)b.push([0,y],[1,y]);return b},pins:p=>[...Array(p.n||2).keys()].map(r=>({x:2,y:r,s:'L',o:1}))},
+ disp:{name:'숫자 표시기',obj:'숫자 표시기를',cat:'출력',d:'0과 1을 수로 보여 줘요',body:p=>DEF.num.body(p),pins:p=>[...Array(p.n||2).keys()].map(r=>({x:-1,y:r,s:'R',o:0}))},
+ clk:{name:'클록',obj:'클록을',cat:'입력',d:'저절로 0과 1을 되풀이해요',body:one,pins:()=>[{x:1,y:0,s:'L',o:1}]},
+ reg:{name:'1비트 레지스터',obj:'레지스터를',cat:'기억',d:'WE가 1이면 CLK가 올라가는 순간의 D를 기억해요',body:()=>[[0,0],[1,0],[0,1],[1,1],[0,2],[1,2]],pins:()=>[{x:-1,y:0,s:'R',o:0},{x:-1,y:1,s:'R',o:0},{x:-1,y:2,s:'R',o:0},{x:2,y:1,s:'L',o:1}]},
+ scr:{name:'8×8 화면',obj:'화면을',cat:'출력',d:'쓰기를 누르면 고른 줄에 점 무늬를 적어요',body:()=>{const b=[];for(let x=0;x<10;x++)for(let y=0;y<14;y++)b.push([x,y]);return b},pins:()=>[...[0,1,2,3,4,5,6,7,9,10,11,13].map(y=>({x:-1,y,s:'R',o:0}))]},
  or:{name:'OR',obj:'OR를',cat:'논리 게이트',d:'하나라도 1이면 1',body:p=>DEF.and.body(p),pins:p=>gatePins(p.n||2).pins},
 };
-const GATE={not:a=>a[0]?0:1,and:a=>a.every(Boolean)?1:0,or:a=>a.some(Boolean)?1:0};
+const GATE={xor:a=>a.reduce((x,y)=>x^y,0),not:a=>a[0]?0:1,and:a=>a.every(Boolean)?1:0,or:a=>a.some(Boolean)?1:0};
 const rot=(x,y,r)=>{for(let i=0;i<r;i++)[x,y]=[-y,x];return [x,y]};
 const rdir=(d,r)=>DIRS[(DIRS.indexOf(d)+r)%4];
 function fp(p){const d=DEF[p.t];return {body:d.body(p).map(([x,y])=>{const[a,b]=rot(x,y,p.r);return [p.x+a,p.y+b]}),pins:d.pins(p).map((q,i)=>{const[a,b]=rot(q.x,q.y,p.r);return {x:p.x+a,y:p.y+b,s:rdir(q.s,p.r),o:q.o,i}})}}
@@ -204,29 +210,36 @@ function netOfEdge(x,y,h){if(!nets)return -1;const id=x+','+y+','+grp(x,y,h?'R':
 function tick(noAdv){
  if(!nets)return;
  const n=nets.count(),drv=new Uint8Array(n+1);netV=new Uint8Array(n+1);
- for(const p of S.parts)for(const q of p._f.pins)if(q.o){const v=outOf(p);drv[q.net]|=v?2:1;if(v)netV[q.net]=1}
+ for(const p of S.parts)for(const q of p._f.pins)if(q.o){const v=outOf(p,q);drv[q.net]|=v?2:1;if(v)netV[q.net]=1}
  netC=drv.map(v=>v===3?1:0);
  if(noAdv)return;
  if(!probing)tickNo++;
  for(const p of S.parts){
   if(GATE[p.t]){const nv=GATE[p.t](p._f.pins.filter(q=>!q.o).map(q=>netV[q.net]));if(nv!==p.v){p._fl=(p._fl||0)+1;if(p._fl>=4&&Math.random()<.5)p._fl=0;else p.v=nv}else p._fl=0}
+  else if(p.t==='clk'){if(!probing)p.v=Math.floor(tickNo/5)%2}
+  else if(p.t==='reg'){const iv=p._f.pins.slice(0,3).map(q=>netV[q.net]);if(!p._pc&&iv[2]&&iv[1])p.v=iv[0];p._pc=iv[2]}
+  else if(p.t==='scr'){const iv=p._f.pins.map(q=>netV[q.net]),w=iv[11];if(!p._pw&&w){p.m=(p.m||[0,0,0,0,0,0,0,0]).slice();p.m[iv[8]*4+iv[9]*2+iv[10]]=iv.slice(0,8).reduce((a,b)=>a*2+b,0)}p._pw=w}
   else if(!probing&&p.t==='lamp'){const v=inOf(p);if(v!==p._l){(p._tr=p._tr||[]).push(tickNo);if(p._tr.length>12)p._tr.shift();p._l=v}}
  }
 }
-function outOf(p){if(p.t==='sw')return p.on?1:0;if(p.t==='bt')return p.down?1:0;return p.v?1:0}
+function dispVal(p){const n=p.n||2;return p._f.pins.reduce((a,q,i)=>a+(netV[q.net]<<(n-1-i)),0)}
+function outOf(p,q){if(p.t==='num')return ((p.val||0)>>((p.n||2)-1-q.i))&1;if(p.t==='sw')return p.on?1:0;if(p.t==='bt')return p.down?1:0;return p.v?1:0}
 function inOf(p){const q=p._f&&p._f.pins.find(q=>!q.o);return q?netV[q.net]:0}
+const nst=p=>p.t==='num'?1<<(p.n||2):2;
+function setIn(p,v){if(p.t==='sw')p.on=!!v;else if(p.t==='bt')p.down=v;else p.val=v}
+const outv=p=>p.t==='disp'?dispVal(p):inOf(p);
 function truth(ins,outs){
- probing=true;const keep=ins.map(p=>[p.on,p.down]),vals=S.parts.map(p=>p.v),rows=[];
- for(let m=0;m<(1<<ins.length);m++){
-  ins.forEach((p,i)=>{const b=(m>>(ins.length-1-i))&1;if(p.t==='sw')p.on=!!b;else p.down=b});
-  let prev='',same=0;for(let i=0;i<60;i++){tick();const c=outs.map(inOf).join('');same=c===prev?same+1:0;prev=c}
-  rows.push({m,o:outs.map(inOf),osc:same<8})}
- ins.forEach((p,i)=>{p.on=keep[i][0];p.down=keep[i][1]});S.parts.forEach((p,i)=>p.v=vals[i]);probing=false;tick(true);return rows}
+ probing=true;const keep=ins.map(p=>[p.on,p.down,p.val]),vals=S.parts.map(p=>p.v),rows=[],RR=ins.map(nst),T=RR.reduce((a,b)=>a*b,1);
+ for(let m=0;m<T;m++){let r=m;const iv=[];for(let i=ins.length-1;i>=0;i--){iv[i]=r%RR[i];r=Math.floor(r/RR[i])}
+  ins.forEach((p,i)=>setIn(p,iv[i]));
+  let prev='',same=0;for(let i=0;i<60;i++){tick();const c=outs.map(outv).join(',');same=c===prev?same+1:0;prev=c}
+  rows.push({iv,o:outs.map(outv),osc:same<8})}
+ ins.forEach((p,i)=>{p.on=keep[i][0];p.down=keep[i][1];p.val=keep[i][2]});S.parts.forEach((p,i)=>p.v=vals[i]);probing=false;tick(true);return rows}
 
 // 저장, 되돌리기
-function ser(){return {v:1,p:S.parts.map(p=>{const o={t:p.t,x:p.x,y:p.y};if(p.r)o.r=p.r;if(p.n)o.n=p.n;if(p.c)o.c=p.c;if(p.f)o.f=p.f;if(p.on)o.on=1;return o}),h:[...S.H],w:[...S.V],d:[...S.D]}}
+function ser(){return {v:1,p:S.parts.map(p=>{const o={t:p.t,x:p.x,y:p.y};if(p.r)o.r=p.r;if(p.n)o.n=p.n;if(p.c)o.c=p.c;if(p.f)o.f=p.f;if(p.on)o.on=1;if(p.val)o.val=p.val;if(p.m&&p.m.some(Boolean))o.m=p.m.slice();return o}),h:[...S.H],w:[...S.V],d:[...S.D]}}
 const snap=()=>JSON.stringify(ser());
-function load(o){S={parts:(o.p||[]).map(q=>({t:q.t,x:q.x,y:q.y,r:q.r||0,n:q.n,c:q.c,f:q.f,on:!!q.on})),H:new Set(o.h||[]),V:new Set(o.w||[]),D:new Set(o.d||[]),nid:1};S.parts.forEach((p,i)=>{p.id=S.nid++;p.v=i%2});sel=null;rebuild()}
+function load(o){S={parts:(o.p||[]).map(q=>({t:q.t,x:q.x,y:q.y,r:q.r||0,n:q.n,c:q.c,f:q.f,on:!!q.on,val:q.val||0,m:q.m?q.m.slice():undefined})),H:new Set(o.h||[]),V:new Set(o.w||[]),D:new Set(o.d||[]),nid:1};S.parts.forEach((p,i)=>{p.id=S.nid++;p.v=p.t==='reg'?0:i%2});sel=null;rebuild()}
 function push(){undo.push(snap());if(undo.length>120)undo.shift();redo=[];ub()}
 function ub(){$('bUndo').disabled=!undo.length;$('bRedo').disabled=!redo.length}
 function save(){try{localStorage.setItem('circuit-lab-v1',snap())}catch(e){}}
@@ -280,14 +293,33 @@ function drawPart(c,p,s){
  else if(p.t==='lamp'){const on=inOf(p),col=COLORS[p.c||0];stub(-1,0,-.36,0,on);if(on){c.save();c.strokeStyle=col;c.lineWidth=lw*1.3;for(let i=0;i<8;i++){const t=i*Math.PI/4;c.beginPath();c.moveTo(Math.cos(t)*.44,Math.sin(t)*.44);c.lineTo(Math.cos(t)*.54,Math.sin(t)*.54);c.stroke()}c.restore();c.fillStyle=col}c.beginPath();c.arc(0,0,.34,0,7);c.fill();c.stroke();if(!on){c.beginPath();c.moveTo(-.24,-.24);c.lineTo(.24,.24);c.moveTo(.24,-.24);c.lineTo(-.24,.24);c.stroke()}}
  else if(p.t==='buzz'){const on=inOf(p);stub(-1,0,-.3,0,on);c.fillStyle=on?'#111':'#fff';c.beginPath();c.moveTo(-.3,-.14);c.lineTo(-.1,-.14);c.lineTo(.12,-.34);c.lineTo(.12,.34);c.lineTo(-.1,.14);c.lineTo(-.3,.14);c.closePath();c.fill();c.stroke();if(on)for(const r of[.26,.4]){c.beginPath();c.arc(.12,0,r,-.7,.7);c.stroke()}up(()=>{c.fillStyle='#111';c.font='.24px system-ui';c.textAlign='center';c.fillText(NOTES[p.f||0][0],0,.52)})}
  else if(p.t==='not'){stub(-1,0,-.42,0,pinv(0));stub(1.42,0,2,0,pinv(1));c.beginPath();c.moveTo(-.42,-.36);c.lineTo(1.1,0);c.lineTo(-.42,.36);c.closePath();c.fill();c.stroke();c.beginPath();c.arc(1.25,0,.14,0,7);c.fill();c.stroke()}
- else{const g=gatePins(p.n||2),H=g.h,cy=Math.floor(H/2),top=-.42,bot=H-1+.42,mid=(top+bot)/2;
-  g.pins.forEach((q,i)=>{if(q.x<0)stub(-1,q.y,p.t==='or'?-.18:-.36,q.y,pinv(i));else stub(1.46,q.y,2,q.y,pinv(i))});
+ else if(p.t==='num'||p.t==='disp'){const n=p.n||2,isn=p.t==='num',v=isn?(p.val||0):dispVal(p);
+  for(let i=0;i<n;i++){if(isn)stub(1.42,i,2,i,pinv(i));else stub(-1,i,-.42,i,pinv(i))}
+  c.fillStyle=isn?'#fff':'#111';rr(c,-.42,-.42,1.84,n-1+.84,.16);c.fill();c.stroke();
+  c.fillStyle=isn?'#111':'#fff';c.font='bold .22px system-ui';c.textAlign='center';c.textBaseline='middle';
+  for(let i=0;i<n;i++){c.fillStyle='#555';c.fillText(String(1<<(n-1-i)),isn?1.7:-.7,i-.22)}
+  c.save();c.translate(.5,(n-1)/2);c.rotate(-p.r*Math.PI/2);c.fillStyle=isn?'#111':'#fff';c.font='bold '+(n>2?.9:.72)+'px system-ui';c.fillText(String(v),0,isn?-.06:.03);if(isn){c.font='.17px system-ui';c.fillStyle='#777';c.fillText('누르면 +1',0,.42)}c.restore()}
+ else if(p.t==='clk'){const on=p.v;stub(.38,0,1,0,on);c.fillStyle=on?'#111':'#fff';rr(c,-.4,-.4,.8,.8,.12);c.fill();c.stroke();c.strokeStyle=on?'#fff':'#111';c.lineWidth=lw*.8;c.beginPath();c.moveTo(-.27,.13);c.lineTo(-.13,.13);c.lineTo(-.13,-.13);c.lineTo(.03,-.13);c.lineTo(.03,.13);c.lineTo(.19,.13);c.lineTo(.19,-.13);c.lineTo(.27,-.13);c.stroke()}
+ else if(p.t==='reg'){for(let i=0;i<3;i++)stub(-1,i,-.42,i,pinv(i));stub(1.42,1,2,1,pinv(3));c.fillStyle='#fff';rr(c,-.42,-.42,1.84,2.84,.12);c.fill();c.stroke();
+  c.fillStyle='#111';c.font='bold .24px system-ui';c.textAlign='left';c.textBaseline='middle';c.fillText('D',-.3,0);c.fillText('WE',-.3,1);c.beginPath();c.moveTo(-.42,1.82);c.lineTo(-.2,2);c.lineTo(-.42,2.18);c.stroke();c.textAlign='right';c.fillText('Q',1.32,1);
+  c.save();c.translate(.55,1);c.rotate(-p.r*Math.PI/2);c.textAlign='center';c.font='bold .7px system-ui';c.fillText(p.v?'1':'0',0,.03);c.restore()}
+ else if(p.t==='scr'){const ys=[0,1,2,3,4,5,6,7,9,10,11,13];ys.forEach((y,i)=>stub(-1,y,-.42,y,pinv(i)));c.fillStyle='#fff';rr(c,-.42,-.42,9.84,13.84,.2);c.fill();c.stroke();
+  c.fillStyle='#555';c.font='.26px system-ui';c.textAlign='left';c.textBaseline='middle';for(let i=0;i<8;i++)c.fillText(String(1<<(7-i)),-.32,i);['4','2','1'].forEach((t,i)=>c.fillText(t,-.32,9+i));c.fillText('쓰기',-.32,13);
+  const m=p.m||[],a=pinv(8)*4+pinv(9)*2+pinv(10),gx=1.2,gy=3.2,cs=.95;
+  c.font='.26px system-ui';c.fillStyle='#555';c.fillText('들어오는 점 무늬',gx,1.25);
+  for(let i=0;i<8;i++){c.fillStyle=pinv(i)?'#111':'#fff';c.fillRect(gx+i*cs,1.6,cs,cs*.7)}c.strokeStyle='#999';c.lineWidth=lw*.5;for(let i=0;i<8;i++)c.strokeRect(gx+i*cs,1.6,cs,cs*.7);
+  for(let r=0;r<8;r++)for(let col=0;col<8;col++){c.fillStyle=((m[r]||0)>>(7-col))&1?'#111':'#fff';c.fillRect(gx+col*cs,gy+r*cs,cs,cs);c.strokeRect(gx+col*cs,gy+r*cs,cs,cs)}
+  c.strokeStyle='#111';c.lineWidth=lw;c.strokeRect(gx,gy,8*cs,8*cs);c.fillStyle='#111';const ty=gy+a*cs+cs/2;c.beginPath();c.moveTo(gx-.12,ty);c.lineTo(gx-.5,ty-.22);c.lineTo(gx-.5,ty+.22);c.closePath();c.fill();
+  c.font='.28px system-ui';c.fillStyle='#555';c.textAlign='center';c.fillText('줄 '+a,gx+4*cs,gy+8*cs+.45)}
+ else{const g=gatePins(p.n||2),H=g.h,cy=Math.floor(H/2),top=-.42,bot=H-1+.42,mid=(top+bot)/2,isx=p.t==='xor';
+  g.pins.forEach((q,i)=>{if(q.x<0)stub(-1,q.y,p.t==='and'?-.36:isx?-.46:-.18,q.y,pinv(i));else stub(1.46,q.y,2,q.y,pinv(i))});
+  if(isx){c.beginPath();c.moveTo(-.5,top);c.quadraticCurveTo(-.04,mid,-.5,bot);c.stroke()}
   c.beginPath();
   if(p.t==='and'){c.moveTo(-.36,top);c.lineTo(.4,top);c.ellipse(.4,mid,1.06,(bot-top)/2,0,-Math.PI/2,Math.PI/2);c.lineTo(-.36,bot);c.closePath()}
-  else{c.moveTo(-.36,top);c.quadraticCurveTo(.9,top,1.46,mid);c.quadraticCurveTo(.9,bot,-.36,bot);c.quadraticCurveTo(.1,mid,-.36,top);c.closePath()}
+  else{const o=isx?.1:0;c.moveTo(-.36+o,top);c.quadraticCurveTo(.9,top,1.46,mid);c.quadraticCurveTo(.9,bot,-.36+o,bot);c.quadraticCurveTo(.1+o,mid,-.36+o,top);c.closePath()}
   c.fill();c.stroke();if(cy!==mid)stub(1.46,mid,1.46,cy,pinv(g.pins.length-1));
   up(()=>{c.fillStyle='#111';c.font='bold .32px system-ui';c.textAlign='center';c.textBaseline='middle'});
-  c.save();c.translate(.45,mid);c.rotate(-p.r*Math.PI/2);c.fillStyle='#111';c.font='bold .3px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(p.t.toUpperCase(),0,0);c.restore()}
+  c.save();c.translate(.45,mid);c.rotate(-p.r*Math.PI/2);c.fillStyle='#111';c.font='bold .42px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(p.t.toUpperCase(),0,0);c.restore()}
  c.restore();
 }
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
@@ -318,13 +350,13 @@ $('sheetClose').onclick=()=>$('sheet').classList.remove('open');
 (function(){const cats={};for(const t in DEF)(cats[DEF[t].cat]=cats[DEF[t].cat]||[]).push(t);let h='';for(const c in cats)h+='<div class="cat">'+c+'</div><div class="grid">'+cats[c].map(t=>'<button class="pi" data-t="'+t+'"><canvas data-i="'+t+'" width="128" height="88"></canvas>'+DEF[t].name+'<small>'+DEF[t].d+'</small></button>').join('')+'</div>';$('plist').innerHTML=h;
  document.querySelectorAll('.pi').forEach(b=>b.onclick=()=>{$('sheet').classList.remove('open');addPart(b.dataset.t)});
  const old=view;view={x:0,y:0,z:1};
- document.querySelectorAll('.pi canvas').forEach(cn=>{const c=cn.getContext('2d'),t=cn.dataset.i,p={t,x:0,y:0,r:0,on:t==='sw',c:0,f:0};p._f=fp(p);p._f.pins.forEach(q=>q.net=0);const g=t==='and'||t==='or',sc=g?24:t==='not'?28:30;c.save();c.translate(t==='not'?40:g?44:64,g?20:44);c.scale(sc/CS,sc/CS);drawPart(c,p,CS);c.restore()});
+ document.querySelectorAll('.pi canvas').forEach(cn=>{const c=cn.getContext('2d'),t=cn.dataset.i,p={t,x:0,y:0,r:0,on:t==='sw',c:0,f:0};p._f=fp(p);p._f.pins.forEach(q=>q.net=0);const g=t==='and'||t==='or',sc=t==='scr'?6:t==='reg'?20:g?24:t==='not'?28:30;c.save();c.translate(t==='scr'?36:t==='reg'?48:t==='not'?40:g?44:64,t==='scr'?6:t==='reg'?16:g?20:44);c.scale(sc/CS,sc/CS);drawPart(c,p,CS);c.restore()});
  view=old})();
 const OFFS=[];for(let x=-14;x<=14;x++)for(let y=-14;y<=14;y++)OFFS.push([x,y]);OFFS.sort((a,b)=>(Math.abs(a[0])+Math.abs(a[1])*2+(a[0]<0?3:0))-(Math.abs(b[0])+Math.abs(b[1])*2+(b[0]<0?3:0)));
 function crowded(p){const f=fp(p),near=new Set();for(const[x,y]of[...f.body,...f.pins.map(q=>[q.x,q.y])])for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)near.add(k(x+i,y+j));for(const q of S.parts){for(const[x,y]of q._f.body)if(near.has(k(x,y)))return true}for(const kk of wcells)if(near.has(kk))return true;return false}
 function addPart(t){
  const r=$('stage').getBoundingClientRect();const[cx,cy]=S2C(r.width/2,r.height*.55);
- const np={id:S.nid++,t,x:cx,y:cy,r:0,v:S.nid%2,n:t==='and'||t==='or'?2:undefined,c:0,f:0,on:false};
+ const np={id:S.nid++,t,x:cx,y:cy,r:0,v:t==='reg'?0:S.nid%2,n:['and','or','xor','num','disp'].includes(t)?2:undefined,c:0,f:0,on:false,val:0};
  let ok=false;
  const vis=q=>{const f=fp(q),m=CS*view.z*.6;return [...f.body,...f.pins.map(z=>[z.x,z.y])].every(([x,y])=>{const[a,b]=W2S(x,y);return a>m&&a<r.width-m&&b>($('mis').hidden?m:150)&&b<r.height-m})};
  for(const[dx,dy]of OFFS){np.x=cx+dx;np.y=cy+dy;if(vis(np)&&!overlap(np)&&!crowded(np)){ok=true;break}}
@@ -342,7 +374,7 @@ cv.addEventListener('pointerdown',e=>{
  if(pts.size>2)return;
  const[cx,cy]=S2C(x,y),p=bodyAt.get(k(cx,cy));
  if(hidden){if(p&&p.t==='sw'){p.on=!p.on;lastInput=tickNo}else if(p&&p.t==='bt'){p.down=1;press={p,x,y,hid:1}}else pan={x,y,vx:view.x,vy:view.y};return}
- if(p&&mode!=='erase'){press={p,x,y,cx,cy};if(p.t==='bt'){p.down=1;lastInput=tickNo}return}
+ if(p&&mode!=='erase'){const pr={p,x,y,cx,cy};press=pr;if(p.t==='bt'){p.down=1;lastInput=tickNo}else pr.timer=setTimeout(()=>{if(press===pr){pr.long=true;sel=p;menuOpen(p);click()}},550);return}
  sel=null;
  if(mode==='hand'){pan={x,y,vx:view.x,vy:view.y,cx,cy};return}
  if(mode==='wire'){const[fx,fy]=S2F(x,y),mp=nearPin(fx,fy,.9),tc=mp||[Math.round(fx),Math.round(fy)];stroke={pts:[tc],pt:[x,y],fc:[cx,cy],moved:false,mag:null,dead:bodyAt.has(k(...tc))?1:0,x0:x,y0:y};return}
@@ -351,7 +383,7 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
  if(!pts.has(e.pointerId))return;const[x,y]=rel(e);pts.set(e.pointerId,{x,y});
  if(pinch&&pts.size===2){const[a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,z=Math.max(.35,Math.min(2.6,pinch.z*d/pinch.d));view.z=z;view.x=cx-(pinch.cx-pinch.vx)*z/pinch.z;view.y=cy-(pinch.cy-pinch.vy)*z/pinch.z;return}
- if(press&&!press.hid){if(Math.hypot(x-press.x,y-press.y)>10){if(press.p.t==='bt')press.p.down=0;drag={p:press.p,ox:press.cx-press.p.x,oy:press.cy-press.p.y,ghost:{...press.p}};press=null}else return}
+ if(press&&!press.hid){if(press.long)return;if(Math.hypot(x-press.x,y-press.y)>10){clearTimeout(press.timer);if(press.p.t==='bt')press.p.down=0;drag={p:press.p,ox:press.cx-press.p.x,oy:press.cy-press.p.y,ghost:{...press.p}};press=null}else return}
  if(drag){const[cx,cy]=S2C(x,y);drag.ghost.x=cx-drag.ox;drag.ghost.y=cy-drag.oy;drag.ghost._f=fp(drag.ghost);drag.bad=overlap(drag.ghost,drag.p);drag.pt=[x,y];return}
  if(pan){view.x=pan.vx+(x-pan.x);view.y=pan.vy+(y-pan.y);return}
  if(stroke){stroke.pt=[x,y];if(stroke.erase)eraseTo(...S2C(x,y));else{if(Math.hypot(x-stroke.x0,y-stroke.y0)>6)stroke.moved=true;if(stroke.dead){const tc=S2C(x,y);if(!bodyAt.has(k(...tc))){stroke.pts=[tc];stroke.dead=0}}else extend(x,y);const[fx,fy]=S2F(x,y),m=stroke.moved?nearPin(fx,fy,.8):null,P0=stroke.pts[0],nm=m&&!(m[0]===P0[0]&&m[1]===P0[1])?m:null;if(nm&&(!stroke.mag||stroke.mag[0]!==nm[0]||stroke.mag[1]!==nm[1]))click();stroke.mag=nm}}
@@ -359,7 +391,7 @@ cv.addEventListener('pointermove',e=>{
 function endPtr(e){
  if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
  if(pinch){if(pts.size<2)pinch=null;return}
- if(press){const p=press.p;if(p.t==='bt')p.down=0;else if(p.t==='sw'){p.on=!p.on;lastInput=tickNo;save()}else if(!press.hid){sel=p;menuOpen(p)}press=null;return}
+ if(press){const p=press.p;clearTimeout(press.timer);if(press.long){press=null;return}if(p.t==='bt')p.down=0;else if(p.t==='num'){p.val=((p.val||0)+1)%(1<<(p.n||2));lastInput=tickNo;save()}else if(p.t==='sw'){p.on=!p.on;lastInput=tickNo;save()}else if(!press.hid){sel=p;menuOpen(p)}press=null;return}
  if(drag){const g=drag.ghost,p=drag.p;if(drag.bad)toast('다른 부품이나 선과 겹쳐서 놓을 수 없어요.');else if(g.x!==p.x||g.y!==p.y){push();p.x=g.x;p.y=g.y;rebuild();save()}sel=p;drag=null;return}
  if(pan){if(Math.hypot(view.x-pan.vx,view.y-pan.vy)<6&&pan.cx!==undefined)tapDot(pan.cx,pan.cy);pan=null;return}
  if(stroke){if(!stroke.erase&&!stroke.dead){const P=stroke.pts;if(stroke.mag)extendCell(...stroke.mag);if(P.length===1&&!stroke.moved)tapDot(...stroke.fc);else if(P.length>1){const a=pinName(P[0]),b=pinName(P[P.length-1]);push();addPath(P);rebuild();if(a&&b){toast(a+'과 '+b+'이 이어졌어요.');click()}else if(a||b)toast((a||b)+'에 선을 이었어요.')}}save();stroke=null;loupe.style.display='none'}
@@ -400,27 +432,27 @@ function menuOpen(p){
  const m=$('menu'),[a,b]=W2S(p.x,p.y);let h='<div class="row"><button class="mb" data-a="rot">↻ 돌리기</button><button class="mb" data-a="dup">하나 더</button><button class="mb" data-a="del">지우기</button></div>';
  if(p.t==='lamp')h+='<div class="opt">색 '+COLORS.map((c,i)=>'<button data-c="'+i+'" class="'+((p.c||0)===i?'sel':'')+'" style="background:'+c+'" aria-label="색 '+(i+1)+'"></button>').join('')+'</div>';
  if(p.t==='buzz')h+='<div class="opt">'+NOTES.map((n,i)=>'<button data-f="'+i+'" class="'+((p.f||0)===i?'sel':'')+'">'+n[0]+'</button>').join('')+'</div>';
- if(p.t==='and'||p.t==='or')h+='<div class="opt">입력 개수 '+[2,3,4].map(n=>'<button data-n="'+n+'" class="'+((p.n||2)===n?'sel':'')+'">'+n+'</button>').join('')+'</div>';
+ if(['and','or','xor','num','disp'].includes(p.t))h+='<div class="opt">'+(p.t==='num'?'자리 수 ':'입력 개수 ')+[2,3,4].map(n=>'<button data-n="'+n+'" class="'+((p.n||2)===n?'sel':'')+'">'+n+'</button>').join('')+'</div>';
  const was=m.style.display==='block';m.innerHTML=h;m.style.display='block';if(!was)m._t=performance.now();const st=$('stage').getBoundingClientRect(),mw=m.offsetWidth,mh=m.offsetHeight,cs=CS*view.z;let xa=1e9,ya=1e9,xb=-1e9,yb=-1e9;for(const[x,y]of p._f.body){xa=Math.min(xa,x);ya=Math.min(ya,y);xb=Math.max(xb,x);yb=Math.max(yb,y)}const[l0,t0]=W2S(xa,ya),[l1,t1]=W2S(xb,yb);let left=Math.min(Math.max(6,(l0+l1)/2-mw/2),st.width-mw-6),top=t1+cs*.5+14;if(top+mh>st.height-6)top=t0-cs*.5-14-mh;m.style.left=left+'px';m.style.top=(top+st.top)+'px';
  m.onclick=ev=>{const t=ev.target.closest('button');if(!t||performance.now()-(m._t||0)<450)return;push();
   if(t.dataset.a==='rot'){const o=p.r;p.r=(p.r+1)%4;if(overlap(p)){p.r=o;undo.pop();ub();toast('돌리면 다른 것과 겹쳐요.')}}
   else if(t.dataset.a==='del'){S.parts=S.parts.filter(q=>q!==p);sel=null;menuClose()}
   else if(t.dataset.a==='dup'){undo.pop();ub();menuClose();addPart(p.t);const q=S.parts[S.parts.length-1];if(q&&q!==p){q.r=p.r;q.n=p.n;q.c=p.c;q.f=p.f;if(overlap(q))q.r=0;rebuild();save()}return}
   else if(t.dataset.c!==undefined)p.c=+t.dataset.c;else if(t.dataset.f!==undefined)p.f=+t.dataset.f;
-  else if(t.dataset.n!==undefined){const o=p.n;p.n=+t.dataset.n;if(overlap(p)){p.n=o;undo.pop();ub();toast('입력을 늘리면 다른 것과 겹쳐요. 조금 떨어뜨려 놓으세요.')}}
+  else if(t.dataset.n!==undefined){const o=p.n;p.n=+t.dataset.n;if(p.t==='num')p.val=(p.val||0)%(1<<p.n);if(overlap(p)){p.n=o;undo.pop();ub();toast('입력을 늘리면 다른 것과 겹쳐요. 조금 떨어뜨려 놓으세요.')}}
   rebuild();save();if(m.style.display==='block'&&S.parts.includes(p))menuOpen(p)};
 }
 function menuClose(){$('menu').style.display='none'}
 
 // 진리표
 function runTest(){
- const ins=S.parts.filter(p=>p.t==='sw'||p.t==='bt').sort((a,b)=>a.y-b.y||a.x-b.x),outs=S.parts.filter(p=>p.t==='lamp'||p.t==='buzz').sort((a,b)=>a.y-b.y||a.x-b.x),msg=$('testMsg'),tt=$('tt');
- if(!ins.length||!outs.length){msg.textContent='스위치나 버튼이 하나 이상, 전등이나 버저가 하나 이상 있어야 진리표를 만들 수 있어요.';tt.innerHTML=''}
- else if(ins.length>6){msg.textContent='입력이 7개 이상이면 경우가 너무 많아서 만들지 않아요.';tt.innerHTML=''}
+ const ins=S.parts.filter(p=>['sw','bt','num'].includes(p.t)).sort((a,b)=>a.y-b.y||a.x-b.x),outs=S.parts.filter(p=>['lamp','buzz','disp'].includes(p.t)).sort((a,b)=>a.y-b.y||a.x-b.x),msg=$('testMsg'),tt=$('tt'),T=ins.map(nst).reduce((a,b)=>a*b,1);
+ if(!ins.length||!outs.length){msg.textContent='넣는 부품(스위치, 버튼, 숫자 입력)과 보여 주는 부품(전등, 버저, 숫자 표시기)이 하나씩은 있어야 진리표를 만들 수 있어요.';tt.innerHTML=''}
+ else if(T>256){msg.textContent='넣을 수 있는 경우가 256가지를 넘어서 진리표를 만들지 않아요.';tt.innerHTML=''}
  else{const rows=truth(ins,outs),osc=rows.some(r=>r.osc);
-  msg.textContent='스위치를 켜고 끄는 모든 경우를 하나씩 넣어 본 결과예요. 번호는 위에서 아래로, 같은 줄이면 왼쪽부터 붙였어요.'+(osc?' 깜빡이라고 나온 칸은 값이 멈추지 않고 계속 바뀐 경우예요.':'');
-  const nm=p=>p.t==='sw'?'스위치':'버튼',on=p=>p.t==='lamp'?'전등':'버저';
-  tt.innerHTML='<tr>'+ins.map((p,i)=>'<th>'+nm(p)+(i+1)+'</th>').join('')+outs.map((p,i)=>'<th>'+on(p)+(i+1)+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+ins.map((p,i)=>'<td>'+((r.m>>(ins.length-1-i))&1)+'</td>').join('')+r.o.map(v=>'<td class="'+(v&&!r.osc?'on':'')+'">'+(r.osc?'깜빡':v)+'</td>').join('')+'</tr>').join('')}
+  msg.textContent='넣는 부품의 모든 경우를 하나씩 넣어 본 결과예요. 번호는 위에서 아래로, 같은 줄이면 왼쪽부터 붙였어요.'+(osc?' 깜빡이라고 나온 칸은 값이 멈추지 않고 계속 바뀐 경우예요.':'');
+  const nm=p=>({sw:'스위치',bt:'버튼',num:'숫자'})[p.t],on=p=>({lamp:'전등',buzz:'버저',disp:'표시기'})[p.t];
+  tt.innerHTML='<tr>'+ins.map((p,i)=>'<th>'+nm(p)+(i+1)+'</th>').join('')+outs.map((p,i)=>'<th>'+on(p)+(i+1)+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.iv.map(v=>'<td>'+v+'</td>').join('')+r.o.map(v=>'<td class="'+(v&&!r.osc?'on':'')+'">'+(r.osc?'깜빡':v)+'</td>').join('')+'</tr>').join('')}
  $('dTest').classList.add('open');
 }
 
@@ -468,32 +500,166 @@ const notLinks=()=>{let c=0;for(const a of of('not'))for(const b of of('not'))if
 const blinking=()=>tickNo-lastInput>40&&of('lamp').some(l=>(l._tr||[]).filter(t=>tickNo-t<40).length>=4);
 let lockSig='',lockOk=false;
 function lock(){const sig=JSON.stringify(ser().p.map(p=>({...p,on:0})))+[...S.H,...S.V,...S.D].join();if(sig===lockSig)return lockOk;lockSig=sig;lockOk=false;const sw=of('sw');if(sw.length<3||sw.length>6)return false;for(const l of of('lamp')){const rows=truth(sw,[l]);if(!rows.some(r=>r.osc)&&rows.filter(r=>r.o[0]).length===1){lockOk=true;break}}return lockOk}
+function cache(name,fn){const sig=JSON.stringify(ser().p.map(p=>({...p,on:0,val:0})))+[...S.H,...S.V,...S.D].join();const c=cache[name];if(c&&c.sig===sig)return c.r;const r=fn();cache[name]={sig,r};return r}
+const idx=p=>S.parts.indexOf(p),P=i=>S.parts[i];
+function adder1(){return cache('a1',()=>{const sw=of('sw'),ds=of('disp').filter(d=>(d.n||2)===2);for(const d of ds)for(let i=0;i<sw.length;i++)for(let j=i+1;j<sw.length;j++){const rows=truth([sw[i],sw[j]],[d]);if(rows.every(r=>!r.osc&&r.o[0]===r.iv[0]+r.iv[1]))return [idx(sw[i]),idx(sw[j]),idx(d)]}return null})}
+function calc(){return cache('c2',()=>{const ns=of('num').filter(n=>(n.n||2)===2),ds=of('disp').filter(d=>(d.n||2)===3);let low=null;for(const d of ds)for(let i=0;i<ns.length;i++)for(let j=i+1;j<ns.length;j++){const rows=truth([ns[i],ns[j]],[d]);if(rows.some(r=>r.osc))continue;const q=[idx(ns[i]),idx(ns[j]),idx(d)];if(rows.every(r=>r.o[0]===r.iv[0]+r.iv[1]))return {lv:3,q};if(rows.every(r=>(r.o[0]&3)===((r.iv[0]+r.iv[1])&3))){if(!low||low.lv<2)low={lv:2,q}}else if(rows.every(r=>(r.o[0]&1)===((r.iv[0]+r.iv[1])&1))){if(!low)low={lv:1,q}}}return low||{lv:0}})}
+function ha1(){const ns=of('num').filter(n=>(n.n||2)===2);for(let i=0;i<ns.length;i++)for(let j=i+1;j<ns.length;j++){const w=[ns[i]._f.pins[0].net,ns[j]._f.pins[0].net].sort().join();const ok=t=>of(t).some(g=>(g.n||2)===2&&g._f.pins.filter(q=>!q.o).map(q=>q.net).sort().join()===w);if(ok('xor')&&ok('and'))return true}return false}
+
+const inNets=p=>p._f.pins.filter(q=>!q.o).map(q=>q.net);
+function srCore(){return cache('sr',()=>{const O=of('or').filter(p=>(p.n||2)===2),N=of('not');
+ for(const oa of O)for(const ob of O){if(oa===ob)continue;const na=N.find(n=>iNet(n)===oNet(oa)),nb=N.find(n=>iNet(n)===oNet(ob));if(!na||!nb)continue;
+  const q=oNet(na),qb=oNet(nb),ia=inNets(oa),ib=inNets(ob);if(!ib.includes(q)||!ia.includes(qb))continue;
+  const r=ia.find(x=>x!==qb),s=ib.find(x=>x!==q);if(r===undefined||s===undefined)continue;
+  const l=of('lamp').find(l=>iNet(l)===q);if(!l)continue;return {q,qb,r,s,lamp:idx(l)}}
+ return null})}
+function srBt(){const c=srCore();if(!c)return null;const sb=of('bt').find(b=>oNet(b)===c.s),rb=of('bt').find(b=>oNet(b)===c.r);return sb&&rb?{...c,sb,rb}:null}
+const orNot=o=>of('not').find(n=>iNet(n)===oNet(o));
+const btChains=()=>of('or').filter(o=>orNot(o)&&of('bt').some(b=>inNets(o).includes(oNet(b))));
+let srF={},dF={};
+function dl(){const c=srCore();if(!c)return null;const as=of('and').find(a=>oNet(a)===c.s),ar=of('and').find(a=>oNet(a)===c.r);if(!as||!ar)return null;
+ const is=inNets(as),ir=inNets(ar);
+ for(const e of of('bt'))for(const d of of('sw')){const E=oNet(e),D=oNet(d),nd=of('not').find(n=>iNet(n)===D);if(!nd)continue;const ND=oNet(nd);
+  if(is.includes(E)&&is.includes(D)&&ir.includes(E)&&ir.includes(ND))return {...c,e,d}}
+ return null}
+const SRP=[{t:'bt',x:1,y:2},{t:'or',x:6,y:2},{t:'not',x:10,y:3},{t:'lamp',x:17,y:3},{t:'bt',x:1,y:12},{t:'or',x:6,y:10},{t:'not',x:10,y:11}];
+function ex4(){const o={p:JSON.parse(JSON.stringify(SRP)),h:[],w:[],d:[]};path(o,[[2,2],[5,2]]);path(o,[[8,3],[9,3]]);path(o,[[12,3],[16,3]]);path(o,[[2,12],[5,12]]);path(o,[[8,11],[9,11]]);path(o,[[14,3],[14,6],[3,6],[3,10],[5,10]]);path(o,[[12,11],[13,11],[13,8],[4,8],[4,4],[5,4]]);return o}
+function ex5(){const o={p:[{t:'and',x:6,y:1},{t:'and',x:6,y:11},{t:'or',x:12,y:2},{t:'not',x:16,y:3},{t:'lamp',x:23,y:3},{t:'or',x:12,y:10},{t:'not',x:16,y:11},{t:'bt',x:1,y:7},{t:'sw',x:1,y:14},{t:'not',x:1,y:1}],h:[],w:[],d:[]};
+ path(o,[[8,2],[11,2]]);path(o,[[14,3],[15,3]]);path(o,[[18,3],[22,3]]);path(o,[[8,12],[11,12]]);path(o,[[14,11],[15,11]]);
+ path(o,[[20,3],[20,6],[9,6],[9,10],[11,10]]);path(o,[[18,11],[19,11],[19,8],[10,8],[10,4],[11,4]]);
+ path(o,[[2,7],[4,7],[4,3],[5,3]]);path(o,[[4,7],[4,11],[5,11]]);path(o,[[2,14],[3,14],[3,13],[5,13]]);path(o,[[2,14],[2,15],[-1,15],[-1,1],[0,1]]);path(o,[[3,1],[5,1]]);return o}
+
+function decoder(nets){const pol=net=>{for(let b=0;b<2;b++){if(net===nets[b])return [b,1];if(of('not').some(n=>iNet(n)===nets[b]&&oNet(n)===net))return [b,0]}return null};
+ const res={};for(const a of of('and')){if((a.n||2)!==2)continue;const ps=inNets(a).map(pol);if(ps.some(x=>!x)||ps[0][0]===ps[1][0])continue;let c=0;for(const[b,v]of ps)c|=v<<(1-b);if(!res[c])res[c]=a}return res}
+function dec10(){return cache('d10',()=>{const sw=of('sw').slice().sort((a,b)=>a.y-b.y);for(let i=0;i<sw.length;i++)for(let j=i+1;j<sw.length;j++){const d=decoder([oNet(sw[i]),oNet(sw[j])]);if([0,1,2,3].every(c=>d[c]))return {hi:idx(sw[i]),lo:idx(sw[j]),a:[0,1,2,3].map(c=>idx(d[c]))}}return null})}
+const pin=(p,i)=>p._f.pins[i].net;
+let d10=new Set();
+function addr10(){const d=dec10();return d?(P(d.hi).on?2:0)+(P(d.lo).on?1:0):-1}
+function mem10(){const d=dec10();if(!d)return null;const R=[];for(const ai of d.a){const r=of('reg').find(r=>pin(r,1)===oNet(P(ai)));if(!r)return null;R.push(r)}
+ const D=pin(R[0],0),C=pin(R[0],2);if(!R.every(r=>pin(r,0)===D&&pin(r,2)===C))return null;
+ const ds=of('sw').find(x=>oNet(x)===D&&idx(x)!==d.hi&&idx(x)!==d.lo),wb=of('bt').find(b=>oNet(b)===C);if(!ds||!wb)return null;
+ if(!R.every(r=>of('lamp').some(l=>iNet(l)===pin(r,3))))return null;return {R,ds,wb}}
+const memv=()=>{const m=mem10();return m?m.R.map(r=>r.v?1:0):null};
+function counter(){const rs=of('reg');for(const r0 of rs)for(const r1 of rs){if(r0===r1||pin(r0,2)!==pin(r1,2)||pin(r0,1)!==pin(r1,1))continue;if(!of('clk').some(k=>oNet(k)===pin(r0,2)))continue;
+ const q0=pin(r0,3),q1=pin(r1,3);if(!of('not').some(n=>iNet(n)===q0&&oNet(n)===pin(r0,0)))continue;
+ if(!of('xor').some(x=>(x.n||2)===2&&oNet(x)===pin(r1,0)&&inNets(x).includes(q0)&&inNets(x).includes(q1)))continue;return {r0,r1,q0,q1,we:pin(r0,1)}}return null}
+let cF={last:-1,run:0},seen11=new Set();
+function counting(){const c=counter();if(!c||!netV[c.we]){cF.run=0;return false}const v=(c.r1.v?2:0)+(c.r0.v?1:0);if(v!==cF.last){cF.run=v===(cF.last+1)%4?cF.run+1:0;cF.last=v}return cF.run>=4}
+function dec11(){const c=counter();if(!c)return null;const d=decoder([c.q1,c.q0]);if(![0,1,2,3].every(k=>d[k]&&of('lamp').some(l=>iNet(l)===oNet(d[k]))))return null;return {c,d}}
+function stop11(){const a=dec11();if(!a)return false;const n=of('not').find(n=>iNet(n)===oNet(a.d[3]));return !!n&&oNet(n)===a.c.we&&!!a.c.r0.v&&!!a.c.r1.v}
+const AFONT=[0x18,0x24,0x42,0x42,0x7E,0x42,0x42,0];
+function scr13(){const sc=of('scr')[0];if(!sc)return null;const ns=of('num').filter(n=>(n.n||2)===4);
+ const hi=ns.find(n=>[0,1,2,3].every(i=>n._f.pins[i].net===pin(sc,i))),lo=ns.find(n=>[0,1,2,3].every(i=>n._f.pins[i].net===pin(sc,4+i)));return hi&&lo?{sc,hi,lo}:null}
+function scr13b(){const a=scr13();if(!a)return null;const ad=of('num').find(n=>(n.n||2)===3&&[0,1,2].every(i=>n._f.pins[i].net===pin(a.sc,8+i))),wb=of('bt').find(b=>oNet(b)===pin(a.sc,11));return ad&&wb?{...a,ad,wb}:null}
+function decPath(o,ox,oy){path(o,[[2,2],[ox+8,2],[ox+8,oy+17]]);path(o,[[3,2],[3,3]]);path(o,[[6,3],[ox+9,3],[ox+9,oy+17]]);path(o,[[2,5],[ox+10,5],[ox+10,oy+17]]);path(o,[[3,5],[3,6]]);path(o,[[6,6],[ox+11,6],[ox+11,oy+17]]);
+ for(let k=0;k<4;k++){const y=8+4*k,hi=k>>1,lo=k&1;path(o,[[hi?8:9,y],[12,y]]);path(o,[[lo?10:11,y+2],[12,y+2]])}}
+function ex6(){const o={p:[{t:'sw',x:1,y:2},{t:'sw',x:1,y:5},{t:'not',x:4,y:3},{t:'not',x:4,y:6}],h:[],w:[],d:[]};decPath(o,0,6);for(let k=0;k<4;k++){o.p.push({t:'and',x:13,y:8+4*k},{t:'lamp',x:17,y:9+4*k});path(o,[[15,9+4*k],[16,9+4*k]])}return o}
+function ex7(){const o={p:[{t:'sw',x:1,y:2},{t:'sw',x:1,y:5},{t:'not',x:4,y:3},{t:'not',x:4,y:6},{t:'bt',x:16,y:1},{t:'sw',x:16,y:3}],h:[],w:[],d:[]};decPath(o,0,6);
+ path(o,[[17,1],[18,1],[18,22]]);path(o,[[17,3],[17,20]]);
+ for(let k=0;k<4;k++){const y=8+4*k;o.p.push({t:'and',x:13,y},{t:'reg',x:20,y},{t:'lamp',x:24,y:y+1});path(o,[[15,y+1],[19,y+1]]);path(o,[[17,y],[19,y]]);path(o,[[18,y+2],[19,y+2]]);path(o,[[22,y+1],[23,y+1]])}return o}
+function ex8(){const o={p:[{t:'clk',x:1,y:1},{t:'sw',x:1,y:4},{t:'reg',x:8,y:2},{t:'reg',x:8,y:8},{t:'not',x:13,y:12},{t:'xor',x:13,y:4},{t:'disp',x:19,y:3,n:2}],h:[],w:[],d:[]};
+ path(o,[[2,1],[5,1],[5,10],[7,10]]);path(o,[[5,4],[7,4]]);path(o,[[2,4],[4,4],[4,9],[7,9]]);path(o,[[4,4],[4,3],[7,3]]);
+ path(o,[[10,9],[11,9],[11,12],[12,12]]);path(o,[[15,12],[16,12],[16,14],[6,14],[6,8],[7,8]]);
+ path(o,[[10,3],[11,3],[11,4],[12,4]]);path(o,[[11,9],[11,6],[12,6]]);path(o,[[15,5],[16,5],[16,0],[6,0],[6,2],[7,2]]);
+ path(o,[[11,3],[18,3]]);path(o,[[11,7],[17,7],[17,4],[18,4]]);return o}
+function ex9(){const o={p:[{t:'clk',x:1,y:1},{t:'not',x:1,y:4},{t:'reg',x:8,y:2},{t:'reg',x:8,y:8},{t:'not',x:13,y:12},{t:'xor',x:13,y:4},{t:'not',x:24,y:4},{t:'not',x:24,y:7}],h:[],w:[],d:[]};
+ path(o,[[2,1],[5,1],[5,10],[7,10]]);path(o,[[5,4],[7,4]]);path(o,[[3,4],[4,4],[4,9],[7,9]]);path(o,[[4,4],[4,3],[7,3]]);
+ path(o,[[10,9],[11,9],[11,12],[12,12]]);path(o,[[15,12],[16,12],[16,14],[6,14],[6,8],[7,8]]);
+ path(o,[[10,3],[11,3],[11,4],[12,4]]);path(o,[[11,9],[11,6],[12,6]]);path(o,[[15,5],[16,5],[16,0],[6,0],[6,2],[7,2]]);
+ path(o,[[11,3],[28,3],[28,24]]);path(o,[[23,3],[23,4]]);path(o,[[26,4],[29,4],[29,24]]);
+ path(o,[[11,7],[21,7],[21,6],[30,6],[30,24]]);path(o,[[23,6],[23,7]]);path(o,[[26,7],[31,7],[31,24]]);
+ for(let k=0;k<4;k++){const y=9+4*k,hi=k>>1,lo=k&1;o.p.push({t:'and',x:33,y},{t:'lamp',x:37,y:y+1});path(o,[[hi?28:29,y],[32,y]]);path(o,[[lo?30:31,y+2],[32,y+2]]);path(o,[[35,y+1],[36,y+1]])}
+ path(o,[[35,22],[35,26],[-1,26],[-1,4],[0,4]]);return o}
+function ex10(){const o={p:[{t:'scr',x:8,y:0},{t:'num',x:2,y:0,n:4},{t:'num',x:2,y:4,n:4},{t:'num',x:2,y:9,n:3},{t:'bt',x:3,y:13}],h:[],w:[],d:[]};
+ for(const y of[0,1,2,3,4,5,6,7,9,10,11,13])path(o,[[4,y],[7,y]]);return o}
+function ex3(){const o={p:[{t:'num',x:1,y:2,n:2},{t:'num',x:1,y:6,n:2},{t:'and',x:11,y:9},{t:'xor',x:11,y:13},{t:'xor',x:11,y:17},{t:'and',x:11,y:21},{t:'xor',x:17,y:13},{t:'and',x:17,y:17},{t:'or',x:22,y:9},{t:'disp',x:27,y:13,n:3}],h:[],w:[],d:[]};
+ path(o,[[3,2],[5,2],[5,13],[10,13]]);path(o,[[5,9],[10,9]]);path(o,[[3,6],[6,6],[6,15],[10,15]]);path(o,[[6,11],[10,11]]);path(o,[[3,3],[7,3],[7,21],[10,21]]);path(o,[[7,17],[10,17]]);path(o,[[3,7],[8,7],[8,23],[10,23]]);path(o,[[8,19],[10,19]]);
+ path(o,[[13,14],[14,14],[14,13],[16,13]]);path(o,[[14,14],[14,17],[16,17]]);path(o,[[13,22],[15,22],[15,15],[16,15]]);path(o,[[15,19],[16,19]]);
+ path(o,[[13,10],[20,10],[20,9],[21,9]]);path(o,[[19,18],[20,18],[20,11],[21,11]]);path(o,[[19,14],[26,14]]);path(o,[[24,10],[25,10],[25,13],[26,13]]);path(o,[[13,18],[13,20],[23,20],[23,15],[26,15]]);return o}
 const MIS=[
- {t:'전등 켜기',s:[
+ {ch:1,t:'전등 켜기',s:[
   ['아래쪽 부품 꺼내기를 누르고 스위치를 골라 보세요.',()=>has('sw')],
   ['같은 방법으로 전등도 꺼내요. 꺼낸 부품은 손가락으로 끌어서 옮길 수 있어요.',()=>has('lamp')],
   ['선 긋기를 고른 다음, 스위치 오른쪽 동그라미에서 전등 왼쪽 동그라미까지 손가락으로 그어 보세요. 동그라미 근처에서 손을 떼면 저절로 붙어요.',()=>pairs().length>0],
   ['스위치를 톡 눌러 보세요.',()=>pairs().some(([s,l])=>s.on&&inOf(l))]],
   end:'불이 들어왔어요. 1이 흐르는 선은 굵고 까맣게 바뀌어요.'},
- {t:'거꾸로 켜지는 전등',s:[
+ {ch:1,t:'거꾸로 켜지는 전등',s:[
   ['스위치와 전등을 잇던 선을 지우개로 지우고 NOT을 꺼내요. 전등을 오른쪽으로 끌어 자리를 넓힌 다음, 스위치 출력을 NOT 입력에, NOT 출력을 전등 입력에 이어요. 스위치가 0인데 전등이 켜지면 이 단계는 끝나요.',()=>triples().some(([s,l])=>!s.on&&inOf(l))],
   ['이제 스위치를 켜 보세요.',()=>triples().some(([s,l])=>s.on&&!inOf(l))]],
   end:'켜면 꺼지고 끄면 켜져요. NOT은 들어온 값을 뒤집어요.'},
- {t:'혼자 깜빡이는 전등',ans:ex1,s:[
+ {ch:1,t:'혼자 깜빡이는 전등',ans:ex1,s:[
   ['NOT 3개를 꺼내 한 줄로 놓고, 앞 NOT의 출력을 다음 NOT의 입력에 이어 보세요.',()=>notLinks()>=2],
   ['마지막 NOT의 출력에서 아래로 내려가 왼쪽으로 돌아서 첫 NOT의 입력까지 선을 그어요. 고리 중간에서 선을 하나 뽑아 전등에도 이어요.',blinking]],
   end:'아무도 스위치를 안 눌렀는데 전등이 혼자 깜빡여요. 신호가 고리를 한 바퀴 돌 때마다 뒤집히기 때문이에요.'},
- {t:'비밀번호 자물쇠',ans:ex2,s:[
+ {ch:2,t:'비밀번호 자물쇠',ans:ex2,s:[
   ['스위치 4개와 AND, 전등으로 자물쇠를 만들어요. 정해 둔 조합 하나에서만 전등이 켜져야 해요. AND를 누르면 입력을 4개로 늘릴 수 있고, 꺼져 있어야 할 스위치 뒤에는 NOT을 달면 돼요.',lock],
   ['위쪽 보내기를 누르고, 회로 숨기기에 체크한 다음 코드를 복사해 보세요. 친구에게 보내면 비밀번호 맞히기 문제가 돼요.',()=>sharedHidden]],
-  end:'친구가 몇 번 만에 맞히는지 보세요. 진리표를 열면 16가지 경우가 전부 나와요.'}];
+  end:'친구가 몇 번 만에 맞히는지 보세요. 진리표를 열면 16가지 경우가 전부 나와요.'},
+ {ch:5,t:'1비트 덧셈기',s:[
+  ['스위치 2개와 XOR, AND, 숫자 표시기를 꺼내 놓아요.',()=>of('sw').length>=2&&has('xor')&&has('and')&&has('disp')],
+  ['두 스위치를 XOR와 AND에 하나씩 나눠 이어요. AND 출력은 표시기 위쪽 입력(2)에, XOR 출력은 아래쪽 입력(1)에 이어요.',()=>!!adder1()],
+  ['두 스위치를 모두 켜 보세요.',()=>{const a=adder1();return a&&P(a[0]).on&&P(a[1]).on&&dispVal(P(a[2]))===2}]],
+  end:'1+1이 표시기에 2로 나왔어요. 이진수로는 10이에요. XOR가 그 자리의 합을, AND가 올림을 만들었어요.'},
+ {ch:5,t:'2비트 계산기',ans:ex3,s:[
+  ['숫자 입력 2개와 숫자 표시기 하나를 꺼내요. 표시기를 길게 눌러 입력 개수를 3으로 바꿔요.',()=>of('num').length>=2&&of('disp').some(d=>(d.n||2)===3)],
+  ['1의 자리부터 만들어요. 두 숫자 입력의 아래쪽 출력(1)을 XOR와 AND에 하나씩 나눠 잇고, XOR 출력을 표시기 맨 아래 입력(1)에 이어요.',()=>calc().lv>=1],
+  ['2의 자리도 같은 방법으로 A와 B의 위쪽 출력(2)에서 세로선을 내려 새 XOR와 AND에 나눠 이어요. 2의 자리 첫째 반가산기예요.',ha1],
+  ['둘째 반가산기에는 첫째 XOR의 출력과 1의 자리 AND의 출력(올림)을 넣어요. 두 선을 새 XOR와 AND에 나눠 잇고, 이 XOR의 출력을 표시기 가운데 입력(2)에 이어요.',()=>calc().lv>=2],
+  ['두 반가산기의 AND 출력을 OR 하나로 모으고, OR의 출력을 표시기 맨 위 입력(4)에 이어요.',()=>calc().lv>=3],
+  ['숫자 입력을 눌러 3과 2를 만들어 보세요.',()=>{const c=calc();if(c.lv<3)return false;const a=P(c.q[0]).val||0,b=P(c.q[1]).val||0;return (a===3&&b===2)||(a===2&&b===3)}]],
+  end:'3+2=5가 나왔어요. 진리표를 열면 16가지 덧셈이 모두 맞는지 한 번에 볼 수 있어요.'},
+ {ch:8,t:'값을 기억하는 전등',ans:ex4,s:[
+  ['누름 버튼 2개, OR 2개, NOT 2개, 전등 하나를 꺼내요. 누름 버튼은 누르는 동안에만 1을 내요.',()=>of('bt').length>=2&&of('or').length>=2&&of('not').length>=2&&has('lamp')],
+  ['위쪽 줄부터 이어요. 위쪽 버튼(R)을 OR의 위 입력에, OR의 출력을 NOT에, NOT의 출력을 전등에 이어요.',()=>of('or').some(o=>{const n=orNot(o);return n&&of('lamp').some(l=>iNet(l)===oNet(n))&&of('bt').some(b=>inNets(o).includes(oNet(b)))})],
+  ['아래쪽 줄도 같은 방법으로 이어요. 아래쪽 버튼(S)을 다른 OR의 아래 입력에, 그 OR의 출력을 NOT에 이어요.',()=>btChains().length>=2],
+  ['두 줄을 엇갈려 이어요. 위 NOT의 출력을 아래 OR의 빈 입력에, 아래 NOT의 출력을 위 OR의 빈 입력에 이어요.',()=>{const ok=!!srBt();if(ok)srF={};return ok}],
+  ['S 버튼을 1초쯤 눌렀다가 떼 보세요.',()=>{const c=srBt();if(!c)return false;if(c.sb.down)srF.s=1;return !!srF.s&&!c.sb.down&&!c.rb.down&&inOf(P(c.lamp))===1}],
+  ['이번에는 R 버튼을 1초쯤 눌렀다가 떼 보세요.',()=>{const c=srBt();if(!c)return false;if(c.rb.down)srF.r=1;return !!srF.r&&!c.rb.down&&!c.sb.down&&inOf(P(c.lamp))===0}]],
+  end:'S에서 손을 떼도 전등이 켜진 채로 남았어요. 두 줄이 서로의 출력을 다시 받아 값을 유지해요. 이 회로가 SR 래치예요.'},
+ {ch:8,t:'D 래치',ans:ex5,s:[
+  ['S와 R 버튼을 지우고 그 자리에 AND를 하나씩 놓아요. 위 AND의 출력은 위 OR의 빈 입력에, 아래 AND의 출력은 아래 OR의 빈 입력에 이어요.',()=>{const c=srCore();return !!c&&[c.s,c.r].every(n=>of('and').some(a=>oNet(a)===n))}],
+  ['스위치(D)와 누름 버튼(E), NOT을 하나씩 꺼내요. E는 두 AND에 모두 잇고, D는 아래 AND에 바로, 위 AND에는 NOT을 거쳐 이어요.',()=>{const ok=!!dl();if(ok)dF={};return ok}],
+  ['D를 켜고 E를 1초쯤 눌렀다가 떼 보세요.',()=>{const c=dl();if(!c)return false;if(c.e.down&&c.d.on)dF.a=1;return !!dF.a&&!c.e.down&&c.d.on&&inOf(P(c.lamp))===1}],
+  ['이번에는 E를 누르지 말고 D만 꺼 보세요.',()=>{const c=dl();return !!c&&!c.d.on&&!c.e.down&&inOf(P(c.lamp))===1}],
+  ['D를 끈 채로 E를 눌렀다가 떼 보세요.',()=>{const c=dl();if(!c)return false;if(c.e.down&&!c.d.on)dF.b=1;return !!dF.b&&!c.e.down&&inOf(P(c.lamp))===0}]],
+  end:'E를 누르는 동안에만 D가 들어가고, 손을 떼면 그 순간의 값이 남아요. 이 회로가 D 래치예요.'},
+ {ch:10,t:'주소로 칸 고르기',ans:ex6,s:[
+  ['스위치 2개, NOT 2개, AND 4개, 전등 4개를 꺼내요. 위 스위치가 주소의 앞자리 AD1, 아래 스위치가 뒷자리 AD0이에요.',()=>of('sw').length>=2&&of('not').length>=2&&of('and').length>=4&&of('lamp').length>=4],
+  ['AD1, AD0과 NOT으로 뒤집은 두 값 가운데 둘씩 골라 AND에 넣어요. 네 AND가 주소 00, 01, 10, 11에서 하나씩 1이 되게 해요.',()=>!!dec10()],
+  ['AND의 출력을 전등에 하나씩 잇고, 두 스위치로 주소 4개를 모두 넣어 보세요.',()=>{const d=dec10();if(!d||!d.a.every(i=>of('lamp').some(l=>iNet(l)===oNet(P(i)))))return false;const a=addr10();if(a>=0&&of('lamp').filter(l=>inOf(l)).length===1)d10.add(a);return d10.size>=4}]],
+  end:'주소를 바꿀 때마다 전등이 하나씩만 켜져요. 이 회로가 디코더예요.'},
+ {ch:10,t:'4칸 메모리',ans:ex7,s:[
+  ['전등 4개를 지우고 그 자리에 1비트 레지스터 4개를 놓아요. AND의 출력을 레지스터의 WE에 하나씩 이어요.',()=>{const d=dec10();return !!d&&d.a.every(i=>of('reg').some(r=>pin(r,1)===oNet(P(i))))}],
+  ['스위치(D)와 누름 버튼(쓰기)을 꺼내요. D는 네 레지스터의 D에, 쓰기는 네 레지스터의 CLK에 모두 잇고, 레지스터 출력마다 전등을 달아요.',()=>{const ok=!!mem10();if(ok)mem10().R.forEach(r=>r.v=0);return ok}],
+  ['주소를 10으로 두고 D를 켠 다음 쓰기를 눌러요.',()=>{const v=memv();return !!v&&v.join('')==='0010'}],
+  ['주소를 01로 바꾸고 쓰기를 한 번 더 눌러요.',()=>{const v=memv();return !!v&&v.join('')==='0110'}],
+  ['주소를 10으로 되돌리고 D를 끈 다음 쓰기를 눌러요.',()=>{const v=memv();return !!v&&v.join('')==='0100'}]],
+  end:'쓰기를 누를 때마다 주소로 고른 칸만 바뀌고 다른 칸은 그대로예요. 디코더와 레지스터 4개로 4칸짜리 메모리를 만들었어요.'},
+ {ch:11,t:'1씩 세는 카운터',ans:ex8,s:[
+  ['클록, 1비트 레지스터 2개, 스위치(E), NOT, XOR, 숫자 표시기를 하나씩 꺼내요. 클록은 1초마다 0과 1을 오가요.',()=>has('clk')&&of('reg').length>=2&&has('sw')&&has('not')&&has('xor')&&has('disp')],
+  ['클록을 두 레지스터의 CLK에, 스위치 E를 두 레지스터의 WE에 이어요.',()=>of('reg').some(a=>of('reg').some(b=>a!==b&&pin(a,2)===pin(b,2)&&pin(a,1)===pin(b,1)&&of('clk').some(k=>oNet(k)===pin(a,2))&&of('sw').some(x=>oNet(x)===pin(a,1))))],
+  ['아래 레지스터의 출력을 NOT에 넣고, NOT의 출력을 같은 레지스터의 D로 되돌려요. 이 레지스터가 1의 자리 Q0이에요.',()=>of('reg').some(r=>of('not').some(n=>iNet(n)===pin(r,3)&&oNet(n)===pin(r,0)))],
+  ['위 레지스터(Q1)의 D에는 Q1과 Q0을 XOR한 값을 넣어요. Q1은 표시기 위 입력(2)에, Q0은 아래 입력(1)에 이어요.',()=>{const c=counter();return !!c&&of('disp').some(d=>(d.n||2)===2&&pin(d,0)===c.q1&&pin(d,1)===c.q0)}],
+  ['E를 켜고 표시기를 지켜보세요.',counting]],
+  end:'클록이 올라갈 때마다 수가 0, 1, 2, 3, 0으로 하나씩 커져요. 11장에서 줄 번호를 세던 카운터예요.'},
+ {ch:11,t:'차례로 켜지는 전등',ans:ex9,s:[
+  ['숫자 표시기를 지우고, 10장 도전 1처럼 NOT 2개와 AND 4개로 Q1, Q0을 받는 디코더를 만들어요. AND마다 전등을 달아요.',()=>!!dec11()],
+  ['E를 켜 두고 전등이 0번부터 차례로 켜지는지 보세요.',()=>{if(stop11())return true;const a=dec11();if(!a||!netV[a.c.we])return false;const v=(a.c.r1.v?2:0)+(a.c.r0.v?1:0);seen11.add(v);return seen11.size>=4}],
+  ['이번에는 멈춤 신호를 달아요. 스위치 E를 지우고, Q1과 Q0이 모두 1일 때 켜지는 AND의 출력을 NOT에 넣어 그 출력을 두 레지스터의 WE에 이어요.',stop11]],
+  end:'마지막 줄의 전등이 켜지면 WE가 0이 되어 카운터가 멈춰요. 11장에서 H 신호로 기계를 세운 방법과 같아요.'},
+ {ch:13,t:'점으로 그리는 A',ans:ex10,s:[
+  ['8×8 화면 하나와 숫자 입력 2개를 꺼내요. 숫자 입력을 길게 눌러 자리 수를 4로 바꾸고, 위 입력의 출력 4개를 화면의 128~16 입력에, 아래 입력의 출력 4개를 8~1 입력에 이어요.',()=>!!scr13()],
+  ['숫자 입력을 하나 더 꺼내 자리 수를 3으로 바꾸고 화면의 줄 입력(4, 2, 1)에 이어요. 누름 버튼은 쓰기 입력에 이어요.',()=>!!scr13b()],
+  ['맨 윗줄 00011000을 적어요. 16진수로 18이니 위 숫자를 1, 아래 숫자를 8로 맞추고 줄 번호 0에서 쓰기를 눌러요.',()=>{const a=scr13b();return !!a&&(a.sc.m||[])[0]===0x18}],
+  ['줄 번호를 하나씩 올리며 나머지 줄을 적어 A를 완성해요. 16진수로 24, 42, 42, 7E, 42, 42, 00이에요. 7E는 위 숫자 7, 아래 숫자 14예요.',()=>{const a=scr13b();return !!a&&AFONT.every((v,i)=>((a.sc.m||[])[i]||0)===v)}]],
+  end:'화면에 A가 나타났어요. 13장의 프로그램이 화면 칸 8개에 하던 일을 손으로 해 봤어요.'}];
 let ms={m:0,s:0,done:false,fold:false,clr:[]};
 try{const v=JSON.parse(localStorage.getItem('circuit-lab-mis'));if(v&&typeof v.m==='number')ms={...ms,...v}}catch(e){}
 function saveMis(){try{localStorage.setItem('circuit-lab-mis',JSON.stringify(ms))}catch(e){}}
 function renderMis(){
  const c=$('mis'),M=MIS[ms.m];if(hidden||!M||ms.off){c.hidden=true;return}c.hidden=false;
  const dots='<span class="dots">'+M.s.map((_,i)=>'<i class="'+(i<ms.s?'f':'')+'"></i>').join('')+'</span>';
- const head='<div class="mh"><span class="no">도전 '+(ms.m+1)+'</span><b>'+M.t+'</b>'+dots+'<button class="fold" id="mfold">'+(ms.fold?'펼치기':'접기')+'</button></div>';
+ const head='<div class="mh"><span class="no">'+M.ch+'장 도전 '+(MIS.filter((X,j)=>X.ch===M.ch&&j<=ms.m).length)+'</span><b>'+M.t+'</b>'+dots+'<button class="fold" id="mfold">'+(ms.fold?'펼치기':'접기')+'</button></div>';
  if(ms.fold){c.innerHTML=head}
  else if(ms.done){c.innerHTML=head+'<p class="ok">성공!</p><p>'+M.end+'</p><div class="mb2">'+(MIS[ms.m+1]?'<button class="pri" id="mnext">다음 도전</button>':'<button class="pri" id="mend">도전 끝, 자유롭게 놀기</button>')+'</div>'}
  else{c.innerHTML=head+'<p>'+M.s[ms.s][0]+'</p>'+(M.ans&&ms.s===0?'<div class="mb2"><button id="mans">막히면 완성품 보기</button></div>':'')}
@@ -507,7 +673,9 @@ function misCheck(){
  if(M.s[ms.s][1]()){ms.s++;if(ms.s>=M.s.length){ms.done=true;ms.fold=false;if(!ms.clr.includes(ms.m))ms.clr.push(ms.m)}saveMis();renderMis();const c=$('mis');c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop')}
 }
 setInterval(misCheck,300);
-$('mMis').onclick=()=>{$('misList').innerHTML=MIS.map((M,i)=>'<button class="mi" data-i="'+i+'">'+(ms.clr.includes(i)?'✓ ':'')+'도전 '+(i+1)+'. '+M.t+'</button>').join('');document.querySelectorAll('#misList .mi').forEach(b=>b.onclick=()=>{ms={...ms,m:+b.dataset.i,s:0,done:false,fold:false,off:false};saveMis();renderMis();document.querySelectorAll('.dlg').forEach(d=>d.classList.remove('open'))});$('dMenu').classList.remove('open');$('dMis').classList.add('open')};
+function openCh(n){const i=MIS.findIndex(M=>M.ch===n);if(i<0)return;if(MIS[ms.m]&&MIS[ms.m].ch===n&&!ms.off)return;ms={...ms,m:i,s:0,done:false,fold:false,off:false};saveMis();renderMis()}
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(/^\d+$/.test(h))openCh(+h)});
+$('mMis').onclick=()=>{$('misList').innerHTML=MIS.map((M,i)=>'<button class="mi" data-i="'+i+'">'+(ms.clr.includes(i)?'✓ ':'')+M.ch+'장 도전 '+MIS.filter((X,j)=>X.ch===M.ch&&j<=i).length+'. '+M.t+'</button>').join('');document.querySelectorAll('#misList .mi').forEach(b=>b.onclick=()=>{ms={...ms,m:+b.dataset.i,s:0,done:false,fold:false,off:false};saveMis();renderMis();document.querySelectorAll('.dlg').forEach(d=>d.classList.remove('open'))});$('dMenu').classList.remove('open');$('dMis').classList.add('open')};
 
 
 if(location.search.indexOf('shot')>=0)window.__lab=()=>({S,view,W2S,inOf});
@@ -519,6 +687,7 @@ function loop(t){const dt=Math.min(.2,(t-last)/1000);last=t;if(running){acc+=dt*
 (async()=>{
  resize();
  const h=location.hash.slice(1);let ok=false;
+ if(/^\d+$/.test(h))openCh(+h);
  if(/^(c|h)-/.test(h)){try{const o=await unpack(h);hidden=h[0]==='h';load(o);fit();ok=true}catch(e){}}
  if(!ok){try{const s=localStorage.getItem('circuit-lab-v1');if(s){load(JSON.parse(s));fit();ok=true}}catch(e){}}
  if(!ok)load({});
